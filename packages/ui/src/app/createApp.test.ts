@@ -277,6 +277,52 @@ describe('createApp', () => {
     }
   });
 
+  it('asks before quitting on Back at home, and quits only on yes', async () => {
+    const a = controlledSource([channel('a', '001')]);
+    let quits = 0;
+    const { app, dispose } = createRoot((dispose) => ({
+      app: createApp({
+        settings: DEFAULT_SETTINGS,
+        secrets: localSecretStore(undefined),
+        persist: false,
+        buildSource: async () => a.source,
+        quit: () => quits++,
+      }),
+      dispose,
+    }));
+    try {
+      a.releaseChannels();
+      await flush();
+      app.press('back');
+      expect(app.quitAsked()).toBe(true);
+      expect(app.nav().screen).toBe('home');
+      app.answerQuit(false);
+      expect(app.quitAsked()).toBe(false);
+      expect(quits).toBe(0);
+      // Back elsewhere goes up a level, without asking.
+      app.press('ok');
+      expect(app.nav().screen).toBe('player');
+      app.press('back');
+      expect(app.quitAsked()).toBe(false);
+      app.press('back');
+      app.answerQuit(true);
+      expect(quits).toBe(1);
+    } finally {
+      dispose();
+    }
+  });
+
+  it('does not reopen the last channel under "Quitter Zapp ?"', async () => {
+    const a = controlledSource([channel('a', '001'), channel('b', '002')]);
+    const { app, dispose } = start({ lastChannel: 'b' }, [a.source]);
+    app.press('back');
+    a.releaseChannels();
+    await flush();
+    expect(app.quitAsked()).toBe(true);
+    expect(app.nav().screen).toBe('home');
+    dispose();
+  });
+
   it('reopens the last channel at start-up', async () => {
     const a = controlledSource([channel('a', '001'), channel('b', '002')]);
     const { app, dispose } = start({ lastChannel: 'b' }, [a.source]);

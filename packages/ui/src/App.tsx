@@ -2,6 +2,7 @@ import { Match, Show, Switch } from 'solid-js';
 import { Stage } from './Stage';
 import { createApp } from './app/createApp';
 import { pointerTo } from './app/pointer';
+import { QuitDialog } from './components/QuitDialog';
 import { TabBar } from './components/TabBar';
 import { Bouquet } from './screens/Bouquet';
 import { Guide } from './screens/Guide';
@@ -49,6 +50,9 @@ export function App() {
           now={app.now()}
           pointer={(i) => pointerTo(app, (s) => ({ ...s, zone: 'menu', menuIdx: i }))}
         />
+      </Show>
+      <Show when={app.quitAsked()}>
+        <QuitDialog app={app} />
       </Show>
     </Stage>
   );

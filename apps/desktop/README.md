@@ -1,6 +1,6 @@
 # apps/desktop — Zapp pour PC
 
-Enveloppe Electron de l'interface (`packages/ui`) : même interface 10 pieds, en plein écran.
+Enveloppe Electron de l'interface (`packages/ui`) : même interface 10 pieds, dans une fenêtre agrandie avec sa barre de titre.
 
 ## Commandes
 
@@ -29,7 +29,7 @@ ne met pas à jour les exécutables ni l'application installée.
 - **Flux IPTV sans CORS** : les réponses des serveurs reçoivent les en-têtes CORS manquants. La sécurité web reste active (pas de `webSecurity: false`)
 - **User-Agent** : celui de VLC par défaut, que la plupart des fournisseurs acceptent. On peut le changer avec `ZAPP_USER_AGENT`
 - **Identifiants chiffrés** : `window.zappSecrets` (preload), qui s'appuie sur `safeStorage` (DPAPI sous Windows) et stocke dans `%APPDATA%/Zapp/secrets.json`
-- **F11** bascule le plein écran. Échap reste le « Retour » de l'app
+- **Fermer** : la croix de la fenêtre, ou Échap à l'accueil puis « Oui ». **F11** bascule le plein écran ; ailleurs, Échap reste le « Retour » de l'app
 
 L'installateur n'est pas signé : Windows SmartScreen demandera une confirmation au premier lancement.
 

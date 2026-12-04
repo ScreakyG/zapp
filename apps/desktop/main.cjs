@@ -1,4 +1,4 @@
-// Electron shell for Zapp on PC (#20): the same 10-foot UI, full screen, with what a browser page
+// Electron shell for Zapp on PC (#20): the same 10-foot UI, maximized, with what a browser page
 // cannot do for IPTV — reading streams that send no CORS headers, choosing the User-Agent, and
 // keeping credentials encrypted with the OS keychain (safeStorage).
 const { app, BrowserWindow, ipcMain, safeStorage, session } = require('electron');
@@ -131,7 +131,8 @@ function createWindow() {
   const win = new BrowserWindow({
     width: 1280,
     height: 720,
-    fullscreen: !DEV_URL,
+    // A window like any PC app, with its title bar and close button (#69); F11 for full screen.
+    show: false,
     backgroundColor: '#0b0b0d',
     autoHideMenuBar: true,
     title: 'Zapp',
@@ -143,6 +144,9 @@ function createWindow() {
     },
   });
   win.setMenu(null);
+  // maximize() shows a hidden window without focusing it: show() gives it the keys.
+  if (!DEV_URL) win.maximize();
+  win.show();
   // F11 toggles full screen. Escape is the remote's Back in the app, so it must not leave it.
   win.webContents.on('before-input-event', (event, input) => {
     if (input.type === 'keyDown' && input.key === 'F11') {

@@ -62,8 +62,12 @@ export interface NavContext {
   tvChannels(filter: number): number[];
 }
 
-/** `tune`: play `channel` (opening the player, or zapping inside it). */
-export type Effect = { type: 'tune'; channel: number } | { type: 'showBanner' };
+/**
+ * `tune`: play `channel` (opening the player, or zapping inside it). `askQuit`: Back on home,
+ * with nothing left to go back to: the app asks whether to leave.
+ */
+export type Effect =
+  { type: 'tune'; channel: number } | { type: 'showBanner' } | { type: 'askQuit' };
 
 export interface NavResult {
   state: NavState;
@@ -250,7 +254,7 @@ function menu(state: NavState, action: Nav, ctx: NavContext): NavResult {
     case 'ok':
       return done(enterTv(enterGuide(goTo(state, MENU[state.menuIdx]!), ctx), ctx));
     case 'back':
-      return state.screen === 'home' ? done(state) : done(goTo(state, 'home'));
+      return state.screen === 'home' ? askQuit(state) : done(goTo(state, 'home'));
     default:
       return done(state);
   }
@@ -277,6 +281,8 @@ function launcher(state: NavState, action: Nav, ctx: NavContext): NavResult {
         app: { app: col, idx: 0 },
       });
     }
+    case 'back':
+      return askQuit(state);
     default:
       return done(state);
   }
@@ -339,6 +345,8 @@ function home(state: NavState, action: Nav, ctx: NavContext): NavResult {
       const channel = ctx.homeRows[row]?.[col];
       return channel === undefined ? done(state) : openPlayer(state, channel, ctx.homeRows[row]);
     }
+    case 'back':
+      return askQuit(state);
     default:
       return done(state);
   }
@@ -456,6 +464,10 @@ function goTo(state: NavState, screen: Screen): NavState {
 
 function toMenu(state: NavState, screen: Screen): NavState {
   return { ...state, zone: 'menu', menuIdx: MENU.indexOf(screen as (typeof MENU)[number]) };
+}
+
+function askQuit(state: NavState): NavResult {
+  return { state, effects: [{ type: 'askQuit' }] };
 }
 
 function done(state: NavState): NavResult {

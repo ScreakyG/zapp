@@ -34,7 +34,10 @@ export function Player(props: { app: App }) {
   const vfg = createVfg();
   onCleanup(() => vfg.reset());
   createEffect(on(url, () => vfg.reset(), { defer: true }));
-  /** What actually plays: the engine's stream once it is ready, the channel otherwise. */
+  /**
+   * What actually plays: the engine's stream once it is ready, the channel otherwise, and
+   * nothing while the engine starts (it holds the provider's connection).
+   */
   const played = createMemo(() => vfg.streamFor(url()));
 
   // Retune whenever the stream changes; leaving the screen stops playback (onCleanup).
@@ -43,13 +46,15 @@ export function Player(props: { app: App }) {
     on([played, holding], ([u, hold]) => {
       if (hold || u === tuned) return;
       tuned = u;
-      void playback.play(u);
+      if (u === undefined) playback.stop();
+      else void playback.play(u);
     }),
   );
-  // The processed stream does not play: back to the channel itself.
+  // The processed stream, actually tuned, does not play: back to the channel itself.
   createEffect(() => {
     const s = playback.status();
-    if (s.state === 'error' && vfg.state().phase === 'on') {
+    const v = vfg.state();
+    if (s.state === 'error' && v.phase === 'on' && tuned === v.stream.url) {
       vfg.fail(`Flux traité illisible : ${s.message}`);
     }
   });
@@ -61,8 +66,19 @@ export function Player(props: { app: App }) {
     setMenuFocus(Math.max(0, VFG_MODES.indexOf(vfg.mode())));
     setMenu(true);
   };
+  // The menu stays up while the engine starts (the screen is black meanwhile), then closes.
+  createEffect(
+    on(
+      () => vfg.state().phase,
+      (phase) => phase === 'on' && setMenu(false),
+    ),
+  );
   const pick = (mode: VfgMode) => {
-    setMenu(false);
+    if (mode === vfg.mode()) {
+      setMenu(false);
+      return;
+    }
+    if (mode === 0) setMenu(false);
     void vfg.select(mode, url());
   };
   onCleanup(

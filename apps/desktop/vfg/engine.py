@@ -15,8 +15,10 @@ Protocol with apps/desktop/vfg.cjs:
 
 from __future__ import annotations
 
+import hmac
 import json
 import queue
+import secrets
 import sys
 import threading
 import time
@@ -43,30 +45,80 @@ def log(text: str) -> None:
     sys.stderr.flush()
 
 
+def describe(error: BaseException) -> str:
+    """For the log, without the message: FFmpeg errors quote the URL, credentials included."""
+    errno = getattr(error, "errno", None)
+    return f"{type(error).__name__}" + (f" errno={errno}" if errno is not None else "")
+
+
+class Clock:
+    """Keeps one stream's times continuous across source clock jumps (reconnection, provider
+    restart, 33-bit wrap): a jump becomes one normal frame interval. Each stream has its own,
+    so audio and video are each corrected as soon as they see the jump, whatever the decoding
+    delay between them."""
+
+    def __init__(self, default_step: float) -> None:
+        self.offset = 0.0
+        self.last: float | None = None
+        self.step = default_step
+
+    def map(self, t: float, duration: float | None = None) -> tuple[float, bool]:
+        jumped = False
+        if self.last is not None:
+            delta = t + self.offset - self.last
+            if delta <= 0 or delta > MAX_GAP:
+                self.offset = self.last + self.step - t
+                jumped = True
+            elif duration is None:
+                self.step = delta
+        if duration is not None:
+            self.step = duration
+        self.last = t + self.offset
+        return self.last, jumped
+
+
+TS_PACKET = 188
+# A reader this many chunks behind is closed (it reconnects and resyncs), never fed a gap.
+MAX_LAG = 2048
+BACKLOG_BYTES = 64 << 20
+
+
 class Hub:
-    """Fans the muxer's bytes out to HTTP readers. The first reader also gets what was written
-    before it connected (the stream's start: tables and the first keyframe)."""
+    """Fans the muxer's bytes out to HTTP readers, in whole 188-byte TS packets so a reader can
+    start anywhere and resync on the next tables and keyframe. The first reader also gets what
+    was written before it connected (the stream's start: tables and the first keyframe)."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._readers: list[queue.Queue[bytes | None]] = []
         self._backlog: list[bytes] | None = []
+        self._backlog_size = 0
+        self._partial = b""
         self.last_reader = time.monotonic()
         self.closed = False
 
     # File-like interface for av.open(..., "w").
     def write(self, data: bytes) -> int:
-        chunk = bytes(data)
+        size = len(data)
+        buffered = self._partial + bytes(data)
+        whole = len(buffered) - len(buffered) % TS_PACKET
+        chunk, self._partial = buffered[:whole], buffered[whole:]
+        if not chunk:
+            return size
         with self._lock:
             if self._backlog is not None:
                 self._backlog.append(chunk)
-                # Nobody came: keep only the start (about 64 MB), the rest is lost anyway.
-                if sum(len(c) for c in self._backlog) > 64 << 20:
-                    self._backlog.pop(1)
-            for reader in self._readers:
-                if reader.qsize() < 512:
+                self._backlog_size += len(chunk)
+                # Nobody came: drop the oldest whole chunks.
+                while self._backlog_size > BACKLOG_BYTES and len(self._backlog) > 1:
+                    self._backlog_size -= len(self._backlog.pop(0))
+            for reader in list(self._readers):
+                if reader.qsize() < MAX_LAG:
                     reader.put(chunk)
-        return len(chunk)
+                else:
+                    self._readers.remove(reader)
+                    reader.put(None)
+        return size
 
     def flush(self) -> None:
         pass
@@ -99,16 +151,18 @@ class Hub:
                 reader.put(None)
 
 
-def serve(hub: Hub) -> ThreadingHTTPServer:
+def serve(hub: Hub, path: str) -> ThreadingHTTPServer:
+    """Serves the stream on a secret path: other programs on the machine cannot guess it. No
+    CORS header: Electron adds it for the app's own page only."""
+
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:  # noqa: N802
-            if self.path.split("?")[0] != "/stream.ts":
+            if not hmac.compare_digest(self.path.split("?")[0], path):
                 self.send_error(404)
                 return
             self.send_response(200)
             self.send_header("Content-Type", "video/mp2t")
             self.send_header("Cache-Control", "no-store")
-            self.send_header("Access-Control-Allow-Origin", "*")
             self.end_headers()
             reader = hub.subscribe()
             try:
@@ -214,7 +268,7 @@ def main() -> int:
             timeout=(15.0, 15.0),
         )
     except Exception as error:  # noqa: BLE001
-        log(f"open failed: {error!r}")
+        log(f"open failed: {describe(error)}")
         emit({"type": "error", "message": "Impossible d’ouvrir la chaîne"})
         return 4
 
@@ -231,8 +285,11 @@ def main() -> int:
     interlaced = threading.Event()
 
     def decode() -> None:
-        """Network + decoding thread: video frames as YUV arrays, audio frames as they are."""
+        """Network + decoding thread: video frames as YUV arrays, audio frames as they are,
+        with times made continuous (see Clock)."""
         graph = None
+        video_clock = Clock(1 / 25)
+        audio_clock = Clock(0.02)
         try:
             for packet in source.demux(streams):
                 if stop.is_set():
@@ -249,21 +306,33 @@ def main() -> int:
                         for f in frames:
                             if f.pts is None:
                                 continue
-                            t = float(f.pts * f.time_base)
+                            t, jumped = video_clock.map(float(f.pts * f.time_base))
                             if f.format.name != "yuv420p" or f.width % 2 or f.height % 2:
                                 f = f.reformat(
                                     width=f.width - f.width % 2,
                                     height=f.height - f.height % 2,
                                     format="yuv420p",
                                 )
-                            decoded.put(("v", t, f.to_ndarray()))
+                            put(("v", t, (f.to_ndarray(), jumped)))
                     elif frame.pts is not None:
-                        decoded.put(("a", float(frame.pts * frame.time_base), frame))
+                        duration = frame.samples / (frame.sample_rate or 48_000)
+                        t, _ = audio_clock.map(float(frame.pts * frame.time_base), duration)
+                        put(("a", t, frame))
         except Exception as error:  # noqa: BLE001
-            log(f"decode stopped: {error!r}")
-        decoded.put(("end", 0.0, None))
+            log(f"decode stopped: {describe(error)}")
+        put(("end", 0.0, None))
 
-    threading.Thread(target=decode, daemon=True).start()
+    def put(item) -> None:
+        """Blocks while the GPU side is behind, but gives up once the engine is stopping."""
+        while not stop.is_set():
+            try:
+                decoded.put(item, timeout=0.2)
+                return
+            except queue.Full:
+                continue
+
+    decoder = threading.Thread(target=decode, daemon=True)
+    decoder.start()
 
     # The first picture gives the size; the source's rate (doubled by the deinterlacer) the fps.
     first = None
@@ -277,8 +346,9 @@ def main() -> int:
             early_audio.append((t, payload))
         else:
             first = (t, payload)
-    height = first[1].shape[0] * 2 // 3
-    width = first[1].shape[1]
+    shape = first[1][0].shape
+    height = shape[0] * 2 // 3
+    width = shape[1]
     rate = vstream.average_rate or vstream.guessed_rate or Fraction(25)
     input_fps = float(rate)
     # Interlaced sources come out of bwdif at twice their frame rate (one picture per field).
@@ -325,12 +395,22 @@ def main() -> int:
         aenc.layout = "stereo"
         aenc.bit_rate = 192_000
         resampler = av.AudioResampler(format="fltp", layout="stereo", rate=48_000)
+    try:
+        # Now rather than at the first frame: an encoder that cannot start (GPU, NVENC session
+        # limit) must fail before the app switches to this stream.
+        venc.codec_context.open()
+    except Exception as error:  # noqa: BLE001
+        log(f"encoder failed: {describe(error)}")
+        emit({"type": "error", "message": "L’encodeur NVENC n’a pas pu démarrer"})
+        return 5
 
-    server = serve(hub)
+    path = f"/{secrets.token_urlsafe(24)}.ts"
+    server = serve(hub, path)
     emit(
         {
             "type": "ready",
             "port": server.server_address[1],
+            "path": path,
             "inputFps": round(input_fps, 3),
             "outputFps": round(output_fps, 3),
             "width": width,
@@ -364,9 +444,11 @@ def main() -> int:
         nonlocal audio_next
         for chunk in resampler.resample(frame):
             start = round((t - base) * 48_000)
-            # Small jitter is absorbed by keeping the samples contiguous.
-            if audio_next is None or abs(start - audio_next) > 4_800:
-                audio_next = start
+            # Small jitter is absorbed by keeping the samples contiguous; time never goes back.
+            if audio_next is None or start - audio_next > 4_800:
+                audio_next = max(start, audio_next or 0)
+            elif start - audio_next < -4_800:
+                continue
             if audio_next < 0:
                 audio_next += chunk.samples
                 continue
@@ -393,14 +475,16 @@ def main() -> int:
                     put_audio(payload, t)
                 continue
 
+            payload, jumped = payload
+            if payload.shape != shape:
+                emit({"type": "error", "message": "La résolution de la chaîne a changé"})
+                break
             yuv = torch.from_numpy(payload).to(device, non_blocking=True)
             rgb = color.to_rgb(yuv)
             if prev is not None:
                 gap = t - prev[0]
-                if gap <= 0 or gap > MAX_GAP:
-                    # Clock jump: keep the output continuous, nothing to interpolate across.
-                    base += gap - 1.0 / input_fps
-                else:
+                # After a source clock jump the two pictures are unrelated: nothing to generate.
+                if not (jumped or gap <= 0 or gap > MAX_GAP):
                     started = time.perf_counter()
                     for k in range(1, multiplier):
                         result = vfg.run(prev[1], rgb, frame_index=k)
@@ -426,6 +510,14 @@ def main() -> int:
                 stats_at = now
     finally:
         stop.set()
+        # The decoder may be inside FFmpeg: let it notice the stop before closing the source.
+        deadline = time.monotonic() + 5
+        while decoder.is_alive() and time.monotonic() < deadline:
+            try:
+                decoded.get(timeout=0.1)
+            except queue.Empty:
+                pass
+            decoder.join(timeout=0.1)
         try:
             for packet in venc.encode():
                 out.mux(packet)
@@ -434,7 +526,9 @@ def main() -> int:
             pass
         hub.close()
         vfg.close()
-        source.close()
+        # Still blocked on the network: the process exit will release it.
+        if not decoder.is_alive():
+            source.close()
     return 0
 
 
@@ -465,6 +559,6 @@ if __name__ == "__main__":
     except KeyboardInterrupt:
         sys.exit(0)
     except Exception as error:  # noqa: BLE001
-        log(f"engine failed: {error!r}")
+        log(f"engine failed: {describe(error)}")
         emit({"type": "error", "message": "Le moteur a rencontré une erreur"})
         sys.exit(1)

@@ -34,12 +34,12 @@ const setup = (bridge?: VfgBridge) => createRoot(() => createVfg(bridge));
 const tick = () => new Promise((r) => setTimeout(r));
 
 describe('createVfg', () => {
-  it('keeps playing the channel until the engine serves the processed stream', async () => {
+  it('releases the channel while the engine opens it, then plays the processed stream', async () => {
     const { bridge, starts } = fakeBridge();
     const vfg = setup(bridge);
     const pending = vfg.select(2, 'http://iptv/1');
     expect(vfg.state()).toEqual({ phase: 'starting', mode: 2 });
-    expect(vfg.streamFor('http://iptv/1')).toBe('http://iptv/1');
+    expect(vfg.streamFor('http://iptv/1')).toBeUndefined();
     starts[0]!.resolve(stream);
     await pending;
     expect(vfg.mode()).toBe(2);
@@ -77,7 +77,8 @@ describe('createVfg', () => {
     const first = vfg.select(2, 'http://iptv/1');
     starts[0]!.resolve(stream);
     await first;
-    emit({ type: 'exit', code: 1 });
+    emit({ type: 'exit', code: 1, message: 'La résolution de la chaîne a changé' });
+    expect(vfg.state()).toEqual({ phase: 'error', message: 'La résolution de la chaîne a changé' });
     expect(vfg.streamFor('http://iptv/1')).toBe('http://iptv/1');
 
     const second = vfg.select(4, 'http://iptv/1');

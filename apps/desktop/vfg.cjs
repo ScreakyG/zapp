@@ -88,7 +88,7 @@ function handleVfg({ userAgent, isOwn, ipcMain }) {
           if (mine !== generation) return;
           if (event.type === 'ready') {
             settle(resolve, {
-              url: `http://127.0.0.1:${event.port}/stream.ts`,
+              url: `http://127.0.0.1:${Number(event.port)}${String(event.path)}`,
               inputFps: event.inputFps,
               outputFps: event.outputFps,
               width: event.width,
@@ -98,7 +98,10 @@ function handleVfg({ userAgent, isOwn, ipcMain }) {
             lastError = String(event.message);
             settle(reject, new Error(lastError));
           }
-          send(event);
+          // The stream path is the engine's only access control: it stays out of the events.
+          const shared = { ...event };
+          delete shared.path;
+          send(shared);
         }
       });
       // Python tracebacks: kept for the log, never sent to the page (they may hold the URL).
@@ -109,9 +112,11 @@ function handleVfg({ userAgent, isOwn, ipcMain }) {
         settle(reject, new Error(lastError || `Le moteur s'est arrêté (code ${code})`));
         if (mine === generation) {
           engine = undefined;
-          send({ type: 'exit', code });
+          send({ type: 'exit', code, message: lastError || undefined });
         }
       });
+      // The child may die before reading its input: an EPIPE must not crash the app.
+      child.stdin.on('error', () => {});
       // The stream URL holds the credentials: stdin, not the command line other processes see.
       child.stdin.end(JSON.stringify({ url, multiplier, userAgent }));
     });

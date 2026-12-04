@@ -1,4 +1,4 @@
-import { createSignal } from 'solid-js';
+import { createSignal, getOwner, onCleanup } from 'solid-js';
 
 /** What the engine reports once it serves the channel (apps/desktop/vfg.cjs). */
 export interface VfgStream {
@@ -51,12 +51,14 @@ export function createVfg(bridge: VfgBridge | undefined = globalThis.window?.zap
 
   if (bridge) {
     void bridge.available().then(setAvailable, () => setAvailable(false));
-    bridge.onEvent((event) => {
+    const off = bridge.onEvent((event) => {
       if (event.type === 'exit' && state().phase === 'on') {
         generation++;
-        setState({ phase: 'error', message: 'Le moteur s’est arrêté' });
+        const message = typeof event.message === 'string' ? event.message : undefined;
+        setState({ phase: 'error', message: message ?? 'Le moteur s’est arrêté' });
       }
     });
+    if (getOwner()) onCleanup(off);
   }
 
   const mode = (): VfgMode => {
@@ -98,10 +100,14 @@ export function createVfg(bridge: VfgBridge | undefined = globalThis.window?.zap
     void bridge?.stop().catch(() => {});
   };
 
-  /** What the player should play for this channel. */
+  /**
+   * What the player should play for this channel: nothing while the engine starts, as most
+   * IPTV accounts allow a single connection and the engine is opening the channel itself.
+   */
   const streamFor = (source: string) => {
     const s = state();
-    return s.phase === 'on' ? s.stream.url : source;
+    if (s.phase === 'on') return s.stream.url;
+    return s.phase === 'starting' ? undefined : source;
   };
 
   return { state, available, mode, select, reset, fail, streamFor };

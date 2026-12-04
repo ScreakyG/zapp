@@ -17,10 +17,16 @@
     "files": [
       "main.cjs",
       "preload.cjs",
+      "vfg.cjs",
+      "vfg/engine.py",
+      "vfg/setup.cmd",
       {
         "from": "../../packages/ui/dist",
         "to": "ui"
       }
+    ],
+    "asarUnpack": [
+      "vfg/**"
     ],
     "directories": {
       "output": "release"

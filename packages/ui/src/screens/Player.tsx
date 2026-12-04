@@ -1,8 +1,11 @@
-import { Show, createEffect, createMemo, on } from 'solid-js';
+import { Show, createEffect, createMemo, createSignal, on, onCleanup } from 'solid-js';
+import { toAction } from '@zapp/core';
 import type { App } from '../app/createApp';
+import { VfgMenu } from '../components/VfgMenu';
 import { ZapBanner } from '../components/ZapBanner';
 import { imageUrl } from '../images';
 import { createPlayback } from '../player/playback';
+import { VFG_MODES, createVfg, modeLabel, type VfgMode } from '../player/vfg';
 import './Player.css';
 
 /** Full-screen playback with the zap banner (HANDOFF §4 "Lecteur"). */
@@ -27,13 +30,64 @@ export function Player(props: { app: App }) {
    */
   const holding = () => props.app.zap().typed !== '' && playback.status().state === 'idle';
 
+  // Frame generation (PC, experimental): only on request, and a new channel turns it off.
+  const vfg = createVfg();
+  onCleanup(() => vfg.reset());
+  createEffect(on(url, () => vfg.reset(), { defer: true }));
+  /** What actually plays: the engine's stream once it is ready, the channel otherwise. */
+  const played = createMemo(() => vfg.streamFor(url()));
+
   // Retune whenever the stream changes; leaving the screen stops playback (onCleanup).
   let tuned: string | undefined;
   createEffect(
-    on([url, holding], ([u, hold]) => {
+    on([played, holding], ([u, hold]) => {
       if (hold || u === tuned) return;
       tuned = u;
       void playback.play(u);
+    }),
+  );
+  // The processed stream does not play: back to the channel itself.
+  createEffect(() => {
+    const s = playback.status();
+    if (s.state === 'error' && vfg.state().phase === 'on') {
+      vfg.fail(`Flux traité illisible : ${s.message}`);
+    }
+  });
+
+  const [menu, setMenu] = createSignal(false);
+  const [menuFocus, setMenuFocus] = createSignal(0);
+  const canEnhance = () => vfg.available() && !!url();
+  const openMenu = () => {
+    setMenuFocus(Math.max(0, VFG_MODES.indexOf(vfg.mode())));
+    setMenu(true);
+  };
+  const pick = (mode: VfgMode) => {
+    setMenu(false);
+    void vfg.select(mode, url());
+  };
+  onCleanup(
+    props.app.captureKeys((e) => {
+      const action = toAction(e);
+      if (!menu()) {
+        if (action === 'right' && canEnhance()) {
+          if (!e.repeat) openMenu();
+          return true;
+        }
+        return false;
+      }
+      if (action === 'up' || action === 'down') {
+        const n = VFG_MODES.length;
+        setMenuFocus((i) => (i + (action === 'up' ? n - 1 : 1)) % n);
+      } else if (action === 'ok') {
+        if (!e.repeat) pick(VFG_MODES[menuFocus()]!);
+      } else if (action === 'back' || action === 'left') {
+        setMenu(false);
+      } else {
+        // Digits zap as usual (the new channel turns frame generation off).
+        setMenu(false);
+        return false;
+      }
+      return true;
     }),
   );
 
@@ -63,7 +117,12 @@ export function Player(props: { app: App }) {
           zapError={props.app.zap().error}
           playbackError={playbackError()}
           onBack={props.app.pointer ? () => props.app.press('back') : undefined}
+          enhance={canEnhance() ? modeLabel(vfg.mode()) : undefined}
+          onEnhance={props.app.pointer ? openMenu : undefined}
         />
+      </Show>
+      <Show when={menu()}>
+        <VfgMenu state={vfg.state()} mode={vfg.mode()} focus={menuFocus()} onPick={pick} />
       </Show>
     </div>
   );

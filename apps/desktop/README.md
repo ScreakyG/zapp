@@ -33,6 +33,28 @@ ne met pas à jour les exécutables ni l'application installée.
 
 L'installateur n'est pas signé : Windows SmartScreen demandera une confirmation au premier lancement.
 
+## Fluidité (NVIDIA VFG, expérimental)
+
+Dans le lecteur, **→** (ou la pastille « Désactivée › » du bandeau) ouvre le menu Fluidité :
+Désactivée, ×2, ×3, ×4. Le choix ne vaut que pour la chaîne en cours : changer de chaîne revient
+à l'image d'origine, le zapping garde sa vitesse.
+
+- `vfg.cjs` lance `vfg/engine.py` (un processus par chaîne traitée). Le moteur lit la chaîne
+  (PyAV), désentrelace si besoin (bwdif, une image par trame), génère les images intermédiaires
+  avec NVIDIA Video Frame Generation (`nvidia-vfx`), réencode en NVENC (H.264) et sert le
+  résultat en MPEG-TS sur `http://127.0.0.1:<port>/stream.ts`, que le lecteur lit comme une
+  chaîne. La qualité (LOW, MEDIUM, HIGH) est choisie selon le débit d'images à produire.
+- L'URL de la chaîne (avec les identifiants) passe par l'entrée standard, jamais par la ligne de
+  commande. Le moteur s'arrête quand plus personne ne lit son flux.
+- Installation (une fois, ~4 Go, carte NVIDIA RTX) : Python 3.11
+  (`winget install --id Python.Python.3.11 -e --scope user`), puis `vfg\setup.cmd`, qui crée
+  `%LOCALAPPDATA%\Zapp\vfg-venv` avec PyTorch CUDA, `nvidia-vfx` (licence propriétaire NVIDIA) et
+  PyAV. Sans cet environnement, le menu n'apparaît pas. `ZAPP_VFG_PYTHON` permet d'utiliser un
+  autre Python.
+
+Mesuré sur RTX 5090 avec une chaîne 1080p50 : ×2 donne 100 i/s, ×4 200 i/s, sans image perdue ;
+activation en ~3 s.
+
 ## Diagnostic des saccades
 
 `electron perf.cjs` mesure 20 secondes de lecture réelle et échoue si la vidéo ne progresse

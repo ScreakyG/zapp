@@ -1,0 +1,54 @@
+/* Over the video: scrim and video ink whatever the theme, like the zap banner. */
+.vfg {
+  position: absolute;
+  top: 96px;
+  right: var(--space-safe);
+  width: 340px;
+  padding: 20px;
+  border-radius: var(--radius-lg);
+  background: var(--scrim);
+  backdrop-filter: blur(var(--blur-glass)) saturate(1.6);
+  color: #f4f4f6;
+  animation: vfg-in var(--focus-duration) ease-out;
+}
+
+@keyframes vfg-in {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+
+.vfg-title {
+  margin-bottom: 4px;
+}
+
+.vfg-hint {
+  margin-bottom: 16px;
+  color: rgba(244, 244, 246, 0.7);
+}
+
+.vfg-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  transition: background var(--focus-duration) var(--focus-easing);
+}
+
+.vfg-item.focused {
+  background: rgba(244, 244, 246, 0.16);
+}
+
+.vfg-item.current {
+  color: var(--accent-text);
+}
+
+.vfg-status {
+  margin-top: 12px;
+  color: rgba(244, 244, 246, 0.75);
+  font-variant-numeric: tabular-nums;
+}

@@ -39,11 +39,10 @@ describe('France preset', () => {
     expect(frenchBouquet(numbered('FR: DAZN 1 ᴿᴬᵂ', 19472))).toBe('dazn');
   });
 
-  it('excludes DAZN headers, foreign editions, HEVC and channels outside the selected ranges', () => {
+  it('excludes DAZN headers, foreign editions, HEVC and non-RAW feeds', () => {
     const excluded = [
       numbered('####### DAZN PPV FR #######', 19371, 'FR| DAZN PPV'),
       numbered('##### DAZN LA LIGA PPV #####', 19471, 'FR| DAZN LA LIGA PPV'),
-      numbered('FR: DAZN 1 RAW', 19484, 'FR| DAZN LA LIGA PPV'),
       numbered('UK: DAZN 1 RAW', 19472, 'UK| DAZN'),
       numbered('BE/FR: DAZN PPV 1', 19372, 'BE| DAZN PPV ᶠʳ'),
       numbered('FR: DAZN 1 HEVC RAW', 19472, 'FR| DAZN LA LIGA PPV'),
@@ -53,12 +52,21 @@ describe('France preset', () => {
     expect(buildFrenchBouquets(excluded)).toEqual([]);
   });
 
-  it('excludes RMC number 19822 before choosing the preferred RAW variant', () => {
-    const excluded = numbered('RMC Story RAW', 19822);
-    const fallback = numbered('RMC Story FHD', 19821);
-    const other = numbered('RMC Découverte RAW', 19823);
-    expect(ids([excluded, fallback, other], 'rmc')).toEqual([fallback.id, other.id]);
-    expect(ids([excluded], 'rmc')).toEqual([]);
+  it('does not depend on provider numbers, which change when the subscription is renewed', () => {
+    const catalogue = (offset: number) => [
+      numbered('VIP: LIGUE 1+ 1 ᴿᴬᵂ', 18307 + offset, 'FR| FRANCE SPORT ⱽᴵᴾ ᴿᴬᵂ'),
+      numbered('VIP: BEIN SPORTS 1 ᴿᴬᵂ', 18245 + offset, 'FR| FRANCE SPORT ⱽᴵᴾ ᴿᴬᵂ'),
+      numbered('FR: DAZN 1 ᴿᴬᵂ', 19472 + offset, 'FR| DAZN LA LIGA PPV'),
+      numbered('VIP: RMC SPORT 1 ᴿᴬᵂ', 18336 + offset, 'FR| FRANCE SPORT ⱽᴵᴾ ᴿᴬᵂ'),
+    ];
+    const titles = (offset: number) => buildFrenchBouquets(catalogue(offset)).map((b) => b.id);
+    expect(titles(0)).toEqual(['ligue1', 'bein', 'dazn', 'rmc-sport']);
+    expect(titles(543)).toEqual(titles(0));
+  });
+
+  it('skips provider section headers', () => {
+    const header = numbered('###### LIGUE1+ ⱽᴵᴾ ᴿᴬᵂ ######', 1, 'FR| LIGUE1+ ⱽᴵᴾ ᴿᴬᵂ');
+    expect(frenchBouquet(header)).toBeUndefined();
   });
 
   it('separates RMC Sport stations from other RMC channels and prefers one RAW per station', () => {
@@ -101,9 +109,9 @@ describe('France preset', () => {
   it('keeps a non-RAW RMC fallback and preserves distinct Live and Access stations', () => {
     const sport1 = numbered('FR: RMC SPORT 1 HD', 18336, 'FR | SPORT VIP RAW');
     const raw1 = numbered('VIP: RMCSPORT 1 ᴿᴬᵂ 50 FPS', 18337);
-    const live2 = numbered('RMC SPORTS LIVE2 FHD', 18338);
-    const live2Backup = numbered('RMC Sport Live 2 HD', 18339);
-    const access = numbered('RMC Sport Access HD', 18340);
+    const live2 = numbered('RMC SPORTS LIVE2 FHD', 18338, 'FR| FRANCE SPORT ⱽᴵᴾ ᴿᴬᵂ');
+    const live2Backup = numbered('RMC Sport Live 2 HD', 18339, 'FR| FRANCE SPORT ⱽᴵᴾ ᴿᴬᵂ');
+    const access = numbered('RMC Sport Access HD', 18340, 'FR| FRANCE SPORT ⱽᴵᴾ ᴿᴬᵂ');
     const story = numbered('RMC Story FHD', 6);
     const rejected = [
       numbered('RMC Sport 1 RAW HEVC', 18341),
@@ -114,11 +122,14 @@ describe('France preset', () => {
     expect(ids(list, 'rmc')).toEqual([story.id]);
   });
 
-  it('restricts only RMC Sport to numbers 18336–18393 before choosing RAW variants', () => {
-    const first = numbered('RMC Sport 1 HD', 18336);
-    const last = numbered('RMC Sport Live 4 RAW', 18393);
+  it('keeps only the VIP editions of RMC Sport, not the other RMC channels', () => {
+    const first = numbered('VIP: RMC SPORT 1 ᴿᴬᵂ', 18933, 'FR| FRANCE SPORT ⱽᴵᴾ ᴿᴬᵂ');
+    const last = numbered('VIP: RMC SPORT LIVE 4 ᴿᴬᵂ', 18936, 'FR| FRANCE SPORT ⱽᴵᴾ ᴿᴬᵂ');
     const story = numbered('RMC Story RAW', 20000);
-    const excluded = [numbered('RMC Sport 1 RAW', 18335), numbered('RMC Sport Live 4 RAW', 18394)];
+    const excluded = [
+      numbered('FR: RMC SPORT 1 4K', 20371, 'FR| SPORT HD/4K'),
+      numbered('FR: RMC SPORT 5 4K', 20378, 'FR| SPORT HD/4K'),
+    ];
     const list = [...excluded, first, last, story];
     expect(ids(list, 'rmc-sport')).toEqual([first.id, last.id]);
     expect(ids(list, 'rmc')).toEqual([story.id]);
@@ -147,15 +158,15 @@ describe('France preset', () => {
     expect(buildFrenchBouquets(excluded)).toEqual([]);
   });
 
-  it('keeps beIN numbers 18245 through 18254 inclusively and excludes adjacent numbers', () => {
-    const kept = Array.from({ length: 10 }, (_, i) =>
-      numbered(`VIP: beIN Sports ${i + 1} RAW`, 18245 + i),
-    );
-    const excluded = [
-      numbered('VIP: beIN Sports RAW', 18244),
-      numbered('VIP: beIN Sports RAW', 18255),
+  it('keeps one beIN per station: RAW for 1–3, HD for MAX 4–10, never SD', () => {
+    const group = 'FR| FRANCE SPORT ⱽᴵᴾ ᴿᴬᵂ';
+    const raw = [1, 2, 3].map((n) => numbered(`VIP: BEIN SPORTS ${n} ᴿᴬᵂ`, 18787 + n, group));
+    const max = [4, 5].map((n) => numbered(`VIP: BEIN SPORTS MAX ${n} ᴴᴰ`, 18787 + n, group));
+    const duplicates = [
+      numbered('VIP: BEIN SPORTS 1 ᴴᴰ', 18898, group),
+      numbered('VIP: BEIN SPORTS MAX 4 SD', 18901, group),
     ];
-    expect(ids([...excluded, ...kept], 'bein')).toEqual(kept.map((c) => c.id));
+    expect(ids([...raw, ...max, ...duplicates], 'bein')).toEqual([...raw, ...max].map((c) => c.id));
   });
 
   it('excludes HEVC variants across every bouquet before selecting TNT duplicates', () => {
@@ -201,35 +212,36 @@ describe('France preset', () => {
     );
   });
 
-  it('keeps only RAW Ligue 1+ channels numbered 18307 through 18316, excluding Belgian editions', () => {
+  it('keeps one VIP RAW Ligue 1+ per channel, excluding Belgian and non-VIP editions', () => {
+    const group = 'FR| FRANCE SPORT ⱽᴵᴾ ᴿᴬᵂ';
     const kept = Array.from({ length: 10 }, (_, i) =>
-      numbered(`FR Ligue 1+ ${i + 1} RAW`, 18307 + i),
+      numbered(`VIP: LIGUE 1+ ${i + 1} ᴿᴬᵂ`, 18850 + i, group),
     );
     const rejected = [
-      numbered('FR Ligue 1+ RAW', 18306),
-      numbered('FR Ligue 1+ RAW', 18317),
-      numbered('FR Ligue 1+ FHD', 18310),
+      numbered('VIP: LIGUE 1+ 1 ᴴᴰ', 18908, group),
+      numbered('FR: LIGUE1+ 1 ⱽᴵᴾ ᴿᴬᵂ', 19694, 'FR| LIGUE1+ ⱽᴵᴾ ᴿᴬᵂ'),
+      numbered('FR Ligue 1+ 2 RAW', 18310),
       numbered('BE Ligue 1+ RAW', 18311),
       numbered('Ligue 1+ RAW', 18312, 'BE Sports'),
     ];
-    expect(ids([...rejected, ...kept], 'ligue1')).toEqual(kept.map((c) => c.id));
-    expect(ids([numbered('Ligue 1+ 1', 18307, 'FR RAW')], 'ligue1')).toHaveLength(1);
+    expect(ids([...kept, ...rejected], 'ligue1')).toEqual(kept.map((c) => c.id));
   });
 
-  it('keeps TF1 17990 and removes 17871 even if it is RAW', () => {
-    const preferred = numbered('FR TF1 FHD', 17990);
+  it('prefers the VIP RAW edition of a TNT station', () => {
+    const preferred = numbered('VIP: TF1 ᴿᴬᵂ', 18533, 'FR| FRANCE ⱽᴵᴾ ᴿᴬᵂ');
     expect(
-      ids([numbered('FR TF1 RAW', 17871), numbered('TF1 RAW', 17991), preferred], 'tnt'),
+      ids([numbered('FR TF1 FHD', 17990), numbered('FR TF1 RAW', 17871), preferred], 'tnt'),
     ).toEqual([preferred.id]);
   });
 
-  it('excludes PRIME France stations and regional France 3 numbers at both boundaries', () => {
+  it('excludes PRIME France stations and regional France 3 editions', () => {
     const rejected = [
       ...['2', '3', '4', '5', 'info'].map((suffix, i) =>
         numbered(`PRIME: France${suffix} RAW`, 19000 + i),
       ),
       numbered('France 2 RAW', 19010, 'FR PRIME'),
-      ...Array.from({ length: 25 }, (_, i) => numbered('France 3 Régions RAW', 18001 + i)),
+      numbered('France 3 Régions RAW', 18001),
+      numbered('FR: France 3 Paris Île-de-France HD', 18002),
     ];
     const kept = [numbered('France 3 RAW', 18000), numbered('France 4 RAW', 18026)];
     expect(ids([...rejected, ...kept], 'tnt')).toEqual(kept.map((c) => c.id));
@@ -315,7 +327,7 @@ describe('France lineup', () => {
     ch('FR: CANAL+ RAW', 30),
     ch('FR: CANAL+ CINEMA RAW', 31),
     ch('FR: CANAL+ SPORT 360 RAW', 32),
-    ch('FR Ligue 1+ 2 RAW', 18308),
+    ch('VIP: LIGUE 1+ 2 ᴿᴬᵂ', 18308, 'FR| FRANCE SPORT ⱽᴵᴾ ᴿᴬᵂ'),
     ch('RMC Story RAW', 20000),
     ch('VIP: RMCSPORT 1 ᴿᴬᵂ 50 FPS', 18337),
     ch('FR BFM TV HD', 40),
@@ -369,7 +381,9 @@ describe('France lineup ranges', () => {
       streamUrl: '',
     });
     const list = [
-      ...Array.from({ length: 10 }, (_, i) => ch(`FR Ligue 1+ ${i + 1} RAW`, 18307 + i)),
+      ...Array.from({ length: 10 }, (_, i) =>
+        ch(`VIP: LIGUE 1+ ${i + 1} ᴿᴬᵂ`, 18307 + i, 'FR| FRANCE SPORT ⱽᴵᴾ ᴿᴬᵂ'),
+      ),
       ...Array.from({ length: 12 }, (_, i) =>
         ch(`FR: DAZN ${i + 1} ᴿᴬᵂ`, 19472 + i, 'FR| DAZN LA LIGA PPV'),
       ),

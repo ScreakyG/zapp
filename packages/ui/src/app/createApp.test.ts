@@ -160,9 +160,9 @@ describe('createApp', () => {
     const list = [
       channel('FR | TF1 HD', '001'),
       channel('FR | Canal+ Sport UHD', '002'),
-      channel('FR | Ligue 1+ 1 RAW', '18307'),
+      channel('VIP: FR | Ligue 1+ 1 RAW', '18307'),
       channel('VIP: FR | beIN Sports 1', '18245'),
-      channel('FR | RMC Sport 1', '18336'),
+      channel('VIP: FR | RMC Sport 1', '18336'),
       channel('US | beIN Sports 1', '006'),
       channel('Unknown', '007'),
     ];

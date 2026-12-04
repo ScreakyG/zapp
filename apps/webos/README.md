@@ -38,7 +38,7 @@ pnpm --filter @zapp/webos run inspect-tv
 
 - **Un seul script classique** (`vite build --mode webos`), sans modules ES : une app webOS se charge depuis `file://`, où Chromium 79 refuse les `type="module"`. Le CSS est injecté par le script ; hls.js et mpegts.js sont inclus dans le bundle
 - `resolution: 1920x1080` : l'interface, dessinée en 1280×720, est agrandie ×1,5 par `zoom` (voir l'ADR)
-- `disableBackHistoryAPI` : la touche Retour de la télécommande arrive à l'app (keyCode 461) au lieu de fermer l'app
+- `disableBackHistoryAPI` : la touche Retour de la télécommande arrive à l'app (keyCode 461) au lieu de fermer l'app. À l'accueil, elle demande « Quitter Zapp ? » ; Oui rend la main au lanceur de la TV (`PalmSystem.platformBack()`)
 - Les icônes viennent de `scripts/make-icons.cjs` (un « Z » blanc sur fond Graphite)
 
 Points à vérifier sur la vraie TV : voir l'issue #48.

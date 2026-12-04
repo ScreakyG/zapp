@@ -13,6 +13,7 @@
 .tabbar-gear,
 .guide-program,
 .settings-row,
-.entry-key {
+.entry-key,
+.quit-choice {
   cursor: pointer;
 }

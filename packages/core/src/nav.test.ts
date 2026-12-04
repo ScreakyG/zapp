@@ -285,8 +285,24 @@ describe('Back', () => {
     expect(press(on({ screen: 'tv', zone: 'chips' }), 'back').screen).toBe('home');
   });
 
-  it('does nothing on home content', () => {
-    expect(press(start, 'back')).toEqual(start);
+  it('asks to quit on home, from the content or the TabBar, without moving', () => {
+    for (const s of [start, on({ zone: 'menu', menuIdx: 0 })]) {
+      const result = navigate(s, 'back', ctx);
+      expect(result.state).toEqual(normalize(s, ctx));
+      expect(result.effects).toEqual([{ type: 'askQuit' }]);
+    }
+  });
+
+  it('asks to quit on the launcher too', () => {
+    const launcherCtx = { ...ctx, apps: [[0, 1]] };
+    const result = navigate(initialNav(launcherCtx), 'back', launcherCtx);
+    expect(result.effects).toEqual([{ type: 'askQuit' }]);
+  });
+
+  it('never asks to quit from another screen', () => {
+    for (const screen of ['guide', 'tv', 'settings', 'player'] as const) {
+      expect(navigate(on({ screen }), 'back', ctx).effects).toEqual([]);
+    }
   });
 });
 

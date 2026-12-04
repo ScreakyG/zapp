@@ -1,0 +1,59 @@
+.quit {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(var(--bg-rgb), 0.7);
+  animation: quit-in var(--focus-duration) ease-out;
+}
+
+@keyframes quit-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.quit-panel {
+  width: 480px;
+  padding: var(--space-lg);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  box-shadow: var(--shadow-panel);
+  text-align: center;
+}
+
+.quit-choices {
+  margin-top: var(--space-lg);
+  display: flex;
+  justify-content: center;
+}
+
+.quit-choice {
+  width: 160px;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-pill);
+  background: var(--surface-raised);
+  color: var(--ink);
+  transition:
+    background var(--focus-duration) var(--focus-easing),
+    transform var(--focus-duration) var(--focus-easing);
+}
+
+.quit-choice + .quit-choice {
+  margin-left: var(--space-sm);
+}
+
+.quit-choice.focused {
+  background: var(--accent);
+  color: var(--on-accent);
+  transform: scale(1.08);
+  box-shadow: var(--shadow-pill);
+}

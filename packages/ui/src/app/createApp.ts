@@ -45,6 +45,7 @@ import {
   type SecretStore,
   type Settings,
 } from './settings';
+import { quitApp } from './quit';
 import { buildSource } from './sources';
 
 export const BANNER_DURATION = 4000;
@@ -180,6 +181,8 @@ export interface AppOptions {
   persist?: boolean;
   /** Mouse support; defaults to everything but webOS. */
   pointer?: boolean;
+  /** Leaves the app once the user confirmed it (overridden in tests). */
+  quit?: () => void;
 }
 
 /**
@@ -223,6 +226,8 @@ export function createApp(options: AppOptions = {}) {
   const [now, setNow] = createSignal(Date.now());
   const [banner, setBanner] = createSignal(false);
   const [zap, setZap] = createSignal<ZapView>({ typed: '', error: false });
+  /** "Quitter Zapp ?" is on screen (Back on home); the dialog takes the keys while open. */
+  const [quitAsked, setQuitAsked] = createSignal(false);
   /** Programs per channel id around now (EPG cache comes with #15). */
   const [programs, setPrograms] = createSignal<Map<string, Program[]>>(new Map());
 
@@ -296,6 +301,7 @@ export function createApp(options: AppOptions = {}) {
       setNav(result.state);
       for (const effect of result.effects) {
         if (effect.type === 'showBanner') showBanner();
+        if (effect.type === 'askQuit') setQuitAsked(true);
         if (effect.type === 'tune') {
           setZap({ typed: '', error: false });
           const id = channels()[effect.channel]?.id;
@@ -701,6 +707,12 @@ export function createApp(options: AppOptions = {}) {
         state: { ...nav(), zone: 'menu', menuIdx: MENU.indexOf(nav().screen as never) },
         effects: [],
       }),
+    quitAsked,
+    /** Answers "Quitter Zapp ?": yes leaves the app, no closes the dialog. */
+    answerQuit: (yes: boolean) => {
+      setQuitAsked(false);
+      if (yes) (options.quit ?? quitApp)();
+    },
     loading,
     loadError,
     channels,

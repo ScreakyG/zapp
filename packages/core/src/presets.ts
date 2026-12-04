@@ -24,7 +24,6 @@ const isRaw = (channel: Channel) => {
   if (/\b(?:sd|hd|fhd|uhd|4k|8k|hevc|h264|h265)\b/.test(name)) return false;
   return /\braw\b/.test(presetText(channel.group ?? ''));
 };
-const displayNumber = (channel: Channel) => Number(channel.number);
 
 /** Ignore provider/quality labels but preserve station names, Live numbers and Access. */
 function rmcStation(channel: Channel): string {
@@ -72,12 +71,44 @@ function tntStation(channel: Channel): string {
   return (match ?? name).replace(/\s+/g, '');
 }
 
-/** First provider-specific curation, based on the numbers shown in Zapp. */
+/**
+ * The provider's reference editions carry a VIP tag ("VIP: TF1 ᴿᴬᵂ" in "FR| FRANCE ⱽᴵᴾ ᴿᴬᵂ").
+ * Selection relies on names and groups only: the provider renumbers its catalogue on renewal.
+ */
+const isVip = (channel: Channel) =>
+  /\bvip\b/.test(presetText(`${channel.name} ${channel.group ?? ''}`));
+const isVipName = (channel: Channel) => /\bvip\b/.test(presetText(channel.name));
+
+/** Station identity without provider, edition and quality tags ("VIP: beIN SPORTS 1 ᴿᴬᵂ" → "bein sports 1"). */
+function stationKey(channel: Channel): string {
+  return presetText(channel.name)
+    .replace(/\+/g, ' plus ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/\b\d+\s*fps\b/g, ' ')
+    .replace(/\b(?:fr|vip|gold|raw|sd|hd|fhd|uhd|4k|8k|h264|backup)\b/g, ' ')
+    .replace(/\bbe\s*in\b/, 'bein')
+    .replace(/\bligue\s*1\b/, 'ligue1')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** One channel per station, the RAW edition when there is one, in the order of the source. */
+function onePerStation(channels: readonly Channel[]): Channel[] {
+  const stations = new Map<string, Channel>();
+  for (const channel of channels) {
+    const key = stationKey(channel);
+    const previous = stations.get(key);
+    if (!previous || (!isRaw(previous) && isRaw(channel))) stations.set(key, channel);
+  }
+  return [...stations.values()];
+}
+
 function curateTnt(channels: readonly Channel[]): Channel[] {
   const eligible = channels.filter((channel) => {
-    const number = displayNumber(channel);
-    if (number === 17871 || (number >= 18001 && number <= 18025)) return false;
     const name = presetText(channel.name);
+    // France 3's regional editions ("France 3 Paris Île-de-France", "France 3 Régions").
+    if (/\bfrance\s*3\s+\w/.test(name.replace(/\b(?:raw|sd|hd|fhd|uhd|4k|backup)\b/g, '').trim()))
+      return false;
     return !(
       /\bprime\b/.test(`${name} ${presetText(channel.group ?? '')}`) &&
       /\bfrance\s*(?:[2345]|info)\b/.test(name)
@@ -92,9 +123,7 @@ function curateTnt(channels: readonly Channel[]): Channel[] {
   }
   return [...stations.values()].map(
     (variants) =>
-      variants.find(
-        (channel) => tntStation(channel) === 'tf1' && displayNumber(channel) === 17990,
-      ) ??
+      variants.find((channel) => isVipName(channel) && isRaw(channel)) ??
       variants.find(isRaw) ??
       variants[0]!,
   );
@@ -108,6 +137,8 @@ export function frenchBouquet(channel: Channel): FrenchBouquet | undefined {
     .trim();
   const group = presetText(channel.group ?? '').replace(/[^a-z0-9]+/g, ' ');
   if (/\btring\s+novelas\b/.test(text)) return undefined;
+  // Section headers of the provider ("##### LIGUE1+ ⱽᴵᴾ ᴿᴬᵂ #####") are not channels.
+  if (channel.name.trim().startsWith('#')) return undefined;
   // Apply before bouquet selection so TNT can fall back to a playable non-HEVC variant.
   const excludedCodec = /\b(?:hevc|h\s*265)\b/;
   if (excludedCodec.test(text) || excludedCodec.test(group)) return undefined;
@@ -116,14 +147,13 @@ export function frenchBouquet(channel: Channel): FrenchBouquet | undefined {
     const french = group.trim()
       ? /^fr\b/.test(group.trim())
       : /\bfr dazn\b/.test(text) && !/\bbe fr dazn\b/.test(text);
-    if (!french || !/\bdazn\s+(?:ppv\s+)?\d+\b/.test(text)) return undefined;
-    const number = displayNumber(channel);
-    if (number >= 19472 && number <= 19483 && isRaw(channel)) return 'dazn';
-    return undefined;
+    // The numbered French feeds ("FR: DAZN 3 ᴿᴬᵂ"), never the PPV event slots.
+    if (!french || /\bppv\b/.test(text) || !/\bdazn\s+\d+\b/.test(text)) return undefined;
+    return isRaw(channel) ? 'dazn' : undefined;
   }
   // These brands also exist abroad. Explicit country markers take precedence over the name.
   const foreign =
-    /\b(?:uk|us|usa|au|aus|australia|ar|arabic|arab|es|espana|spain|de|germany|it|italia|italy|pt|portugal|tr|turkey|pl|poland|be(?!\s+in\b)|belgium|ch|swiss|ca|canada|africa)\b/;
+    /\b(?:uk|us|usa|au|aus|australia|ar|arabic|arab|es|espana|spain|de|germany|it|italia|italy|pt|portugal|tr|turkey|pl|poland|al|albania|mx|mexico|be(?!\s+in\b)|belgium|ch|swiss|ca|canada|africa)\b/;
   if (foreign.test(text) || foreign.test(group)) return undefined;
   if (/\bligue\s*1\s*(?:plus|pass)\b/.test(text)) return 'ligue1';
   if (/\bbe\s*in\s*sports?(?:\s*\d+)?\b/.test(text)) return 'bein';
@@ -152,38 +182,22 @@ export function buildFrenchBouquets(channels: readonly Channel[]) {
     if (bouquet) members.get(bouquet)!.push(channel);
   }
   members.set('tnt', curateTnt(members.get('tnt')!));
+  members.set('rmc-sport', curateRmc(members.get('rmc-sport')!.filter(isVip)));
+  members.set('rmc', curateRmc(members.get('rmc')!));
+  // beIN MAX 4–10 have no RAW feed: their HD edition stands in, never the SD one.
   members.set(
-    'rmc-sport',
-    curateRmc(
+    'bein',
+    onePerStation(
       members
-        .get('rmc-sport')!
-        .filter((channel) => displayNumber(channel) >= 18336 && displayNumber(channel) <= 18393),
+        .get('bein')!
+        .filter((channel) => isVip(channel) && !/\bsd\b/.test(presetText(channel.name))),
     ),
   );
   members.set(
-    'rmc',
-    curateRmc(members.get('rmc')!.filter((channel) => displayNumber(channel) !== 19822)),
-  );
-  members.set(
-    'bein',
-    members
-      .get('bein')!
-      .filter(
-        (channel) =>
-          displayNumber(channel) >= 18245 &&
-          displayNumber(channel) <= 18254 &&
-          /\bvip\b/.test(presetText(`${channel.name} ${channel.group ?? ''}`)),
-      ),
-  );
-  members.set(
     'ligue1',
-    members
-      .get('ligue1')!
-      .filter(
-        (channel) =>
-          isRaw(channel) && displayNumber(channel) >= 18307 && displayNumber(channel) <= 18316,
-      ),
+    onePerStation(members.get('ligue1')!.filter((channel) => isVip(channel) && isRaw(channel))),
   );
+  members.set('dazn', onePerStation(members.get('dazn')!));
   return FRENCH_BOUQUETS.map((b) => ({
     ...b,
     title: b.label,

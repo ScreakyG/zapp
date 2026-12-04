@@ -4,6 +4,7 @@
 const { app, BrowserWindow, ipcMain, safeStorage, session } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
+const { handleVfg } = require('./vfg.cjs');
 
 /** Set ZAPP_DEV_URL=http://localhost:5173 to run against `pnpm dev`. */
 const DEV_URL = process.env.ZAPP_DEV_URL;
@@ -163,9 +164,12 @@ function createWindow() {
   else void win.loadFile(uiEntry());
 }
 
+let vfg;
+
 app.whenReady().then(() => {
   allowIptvRequests();
   handleSecrets();
+  vfg = handleVfg({ userAgent: USER_AGENT, isOwn, ipcMain });
   createWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -173,3 +177,5 @@ app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => app.quit());
+// The engine is a separate process: never leave it running (and holding the GPU) after Zapp.
+app.on('will-quit', () => vfg?.stop());

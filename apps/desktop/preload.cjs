@@ -10,3 +10,16 @@ contextBridge.exposeInMainWorld('zappSecrets', {
       value === undefined ? undefined : String(value),
     ),
 });
+
+// Experimental frame generation engine (apps/desktop/vfg.cjs), see ui/src/player/vfg.ts.
+contextBridge.exposeInMainWorld('zappVfg', {
+  available: () => ipcRenderer.invoke('vfg:available'),
+  start: (url, options) =>
+    ipcRenderer.invoke('vfg:start', String(url), { multiplier: Number(options?.multiplier) }),
+  stop: () => ipcRenderer.invoke('vfg:stop'),
+  onEvent: (listener) => {
+    const handler = (_event, data) => listener(data);
+    ipcRenderer.on('vfg:event', handler);
+    return () => ipcRenderer.removeListener('vfg:event', handler);
+  },
+});

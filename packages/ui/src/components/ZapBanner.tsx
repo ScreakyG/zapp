@@ -18,6 +18,10 @@ export interface ZapBannerProps {
   playbackError?: string;
   /** Click on "‹ Retour" (PC). */
   onBack?: () => void;
+  /** Frame generation mode ("Désactivée", "Fluidité ×2"…) when the engine is there (PC). */
+  enhance?: string;
+  /** Click on the frame generation pill (PC). */
+  onEnhance?: () => void;
 }
 
 /** The glass panel over the video after each zap (design/components/ZapBanner.md). */
@@ -37,8 +41,23 @@ export function ZapBanner(props: ZapBannerProps) {
           ‹ Retour
         </span>
         <span class="zap-pill zap-help caption">
-          ↑ ↓ changer de chaîne · OK infos · 0–9 numéro · Retour
+          ↑ ↓ changer de chaîne · OK infos · 0–9 numéro
+          {props.enhance ? ' · → fluidité' : ''} · Retour
         </span>
+        <Show when={props.enhance}>
+          {(label) => (
+            <span
+              class="zap-pill label"
+              classList={{ clickable: !!props.onEnhance }}
+              onClick={(e) => {
+                e.stopPropagation();
+                props.onEnhance?.();
+              }}
+            >
+              {label()} ›
+            </span>
+          )}
+        </Show>
       </div>
       <div class="zap-panel">
         <Show when={props.image} fallback={<div class="zap-thumb" />}>

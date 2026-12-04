@@ -484,7 +484,10 @@ export function createApp(options: AppOptions = {}) {
       }
       // Like a TV: start on the channel watched last, unless the user already moved.
       const last = list.findIndex((c) => c.id === settings().lastChannel);
-      if (first && last >= 0 && isInitial(nav())) apply(openPlayer(nav(), last));
+      // Not under "Quitter Zapp ?" either (Back pressed while loading).
+      if (first && last >= 0 && isInitial(nav()) && !quitAsked()) {
+        apply(openPlayer(nav(), last));
+      }
       resumed = true;
     });
     startProgramsWindow();

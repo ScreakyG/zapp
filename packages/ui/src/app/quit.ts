@@ -1,3 +1,20 @@
+import type { Action } from '@zapp/core';
+
+/** "Quitter Zapp ?" choices, left to right: "Non" (0) first and focused at opening. */
+export const QUIT_CHOICES = ['Non', 'Oui'] as const;
+
+/**
+ * One key in "Quitter Zapp ?": ← → move between the choices; OK answers the focused one; Back
+ * answers no. `answer` is set once the dialog must close (true: leave the app).
+ */
+export function quitDialogKey(focus: number, action: Action): { focus: number; answer?: boolean } {
+  if (action === 'left') return { focus: 0 };
+  if (action === 'right') return { focus: 1 };
+  if (action === 'ok') return { focus, answer: focus === 1 };
+  if (action === 'back') return { focus, answer: false };
+  return { focus };
+}
+
 /** What webOS puts on `window` for its web apps (webOSTV.js wraps the same call). */
 interface PalmSystem {
   platformBack?: () => void;

@@ -303,6 +303,13 @@ describe('Back', () => {
     for (const screen of ['guide', 'tv', 'settings', 'player'] as const) {
       expect(navigate(on({ screen }), 'back', ctx).effects).toEqual([]);
     }
+    const launcherCtx = { ...ctx, apps: [[0, 1]] };
+    for (const zone of ['content', 'back'] as const) {
+      const bouquet = { ...initialNav(launcherCtx), screen: 'app' as const, zone };
+      const result = navigate(bouquet, 'back', launcherCtx);
+      expect(result.effects).toEqual([]);
+      expect(result.state.screen).toBe('home');
+    }
   });
 });
 

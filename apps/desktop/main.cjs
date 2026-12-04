@@ -144,8 +144,9 @@ function createWindow() {
     },
   });
   win.setMenu(null);
-  if (DEV_URL) win.show();
-  else win.maximize();
+  // maximize() shows a hidden window without focusing it: show() gives it the keys.
+  if (!DEV_URL) win.maximize();
+  win.show();
   // F11 toggles full screen. Escape is the remote's Back in the app, so it must not leave it.
   win.webContents.on('before-input-event', (event, input) => {
     if (input.type === 'keyDown' && input.key === 'F11') {

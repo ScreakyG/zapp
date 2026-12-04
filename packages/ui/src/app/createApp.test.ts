@@ -312,6 +312,17 @@ describe('createApp', () => {
     }
   });
 
+  it('does not reopen the last channel under "Quitter Zapp ?"', async () => {
+    const a = controlledSource([channel('a', '001'), channel('b', '002')]);
+    const { app, dispose } = start({ lastChannel: 'b' }, [a.source]);
+    app.press('back');
+    a.releaseChannels();
+    await flush();
+    expect(app.quitAsked()).toBe(true);
+    expect(app.nav().screen).toBe('home');
+    dispose();
+  });
+
   it('reopens the last channel at start-up', async () => {
     const a = controlledSource([channel('a', '001'), channel('b', '002')]);
     const { app, dispose } = start({ lastChannel: 'b' }, [a.source]);
